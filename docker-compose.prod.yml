@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  # MongoDB with replica set for production
+  mongodb:
+    image: mongo:7.0
+    container_name: aiagent_mongodb_prod
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE}
+    volumes:
+      - mongodb_data_prod:/data/db
+      - ./mongodb/mongod.conf:/etc/mongod.conf
+    command: mongod --config /etc/mongod.conf
+    networks:
+      - aiagent_network_prod
+
+  # Redis with persistence
+  redis:
+    image: redis:7-alpine
+    container_name: aiagent_redis_prod
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data_prod:/data
+    networks:
+      - aiagent_network_prod
+
+  # Backend with production settings
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aiagent_backend_prod
+    restart: always
+    environment:
+      - MONGODB_URL=mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGO_DATABASE}?authSource=admin
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - TWITTER_API_KEY=${TWITTER_API_KEY}
+      - TWITTER_API_SECRET=${TWITTER_API_SECRET}
+      - ENVIRONMENT=production
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - aiagent_network_prod
+
+  # Frontend production build
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aiagent_frontend_prod
+    restart: always
+    depends_on:
+      - backend
+    networks:
+      - aiagent_network_prod
+
+  # Nginx Load Balancer
+  nginx:
+    image: nginx:alpine
+    container_name: aiagent_nginx_prod
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - aiagent_network_prod
+
+volumes:
+  mongodb_data_prod:
+  redis_data_prod:
+
+networks:
+  aiagent_network_prod:
+    driver: bridge 

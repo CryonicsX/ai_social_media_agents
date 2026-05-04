@@ -1,0 +1,76 @@
+# version: '3.8'  # <- Bu satırı kaldır (obsolete warning)
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0  # <- Platform'u buradan kaldır
+    platform: linux/amd64  # <- Platform'u ayrı field yap
+    container_name: aiagent_mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_DATABASE: character_agent_system
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongodb/init:/docker-entrypoint-initdb.d
+    networks:
+      - aiagent_network
+
+  # Backend API
+  backend:
+    platform: linux/amd64
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aiagent_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/character_agent_system?authSource=admin
+      - MONGODB_DB_NAME=character_agent_system
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - DEFAULT_LLM_PROVIDER=openai
+      - DEFAULT_LLM_MODEL=gpt-4o-mini
+      - DEFAULT_EMBEDDING_MODEL=text-embedding-3-small
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=INFO
+      - ENVIRONMENT=development
+      - JWT_SECRET=4dAE44ZNM7dazf/MMyzCivNPgvl9px21e54drMYWRPaUvpMROSoAoYcgaHn40GFnLPd0V64AB4umGvk7JqsGdw==
+      - JWT_ALGORITHM=HS256
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+    depends_on:
+      - mongodb
+    networks:
+      - aiagent_network
+
+  # Frontend
+  frontend:
+    platform: linux/amd64
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aiagent_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - backend
+    networks:
+      - aiagent_network
+
+volumes:
+  mongodb_data:
+
+networks:
+  aiagent_network:
+    driver: bridge 
